@@ -534,24 +534,22 @@ jobs:
         if: inputs.susfs_enable && inputs.ksu_type != 'none'
         run: |
           cd kernel_workspace/common
-          # FinaSU v2.2.0 的 path_hide 在 ilookup 失败（FUSE 文件）时调用
-          # susfs_is_fuse_dirent_sus_path，该 API 目前上游 susfs（oki/gki 6.12 分支）均未实现，
-          # 缺符号会导致 vmlinux 链接失败（运行 51630571710）。
-          # 提供等价 fallback：常规 sus 路径判定仍由 susfs_is_inode_sus_path 覆盖，
-          # 仅 FUSE dirent 的 sus 路径隐藏暂时降级；上游提供真 API 后本垫片自动失效。
+          # FinaSU v2.2.0 的 path_hide 在 ilookup 失败（FUSE 文件）时调用 susfs_is_fuse_dirent_sus_path，
+          # 该 API 目前上游 susfs（oki/gki 6.12 分支）均未实现，缺符号导致 vmlinux 链接失败（运行 51630571710）。
+          # 常规 sus 路径判定仍由 susfs_is_inode_sus_path 覆盖，仅 FUSE dirent 的 sus 路径隐藏暂时降级；
+          # 上游提供真 API 后（fs/susfs.c 已含该符号）本垫片自动跳过。
           if [ -f fs/susfs.c ] && ! grep -q 'susfs_is_fuse_dirent_sus_path' fs/susfs.c; then
-            cat >> fs/susfs.c <<'SHIMEOF'
-
-/* compat shim: FinaSU path_hide (v2.2.0+) expects this API; upstream susfs pending */
-#ifdef CONFIG_KSU_SUSFS_SUS_PATH
-bool susfs_is_fuse_dirent_sus_path(struct super_block *sb, u64 ino)
-{
-	(void)sb;
-	(void)ino;
-	return false;
-}
-#endif
-SHIMEOF
+            cat >> fs/susfs.c <<-'SHIMEOF'
+          	/* compat shim: FinaSU path_hide (v2.2.0+) expects this API; upstream susfs pending */
+          	#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          	bool susfs_is_fuse_dirent_sus_path(struct super_block *sb, u64 ino)
+          	{
+          		(void)sb;
+          		(void)ino;
+          		return false;
+          	}
+          	#endif
+          	SHIMEOF
             echo "已注入 susfs_is_fuse_dirent_sus_path fallback"
           else
             echo "susfs.c 已含该 API 或不存在，跳过垫片"
